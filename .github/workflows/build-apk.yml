@@ -28,7 +28,9 @@ jobs:
 
       # The repo ships only lib/ + pubspec + assets. Generate the android/ project.
       - name: Generate Android platform files
-        run: flutter create --platforms=android --org com.project90 .
+        # The GitHub repo folder is "project-90"; hyphens are illegal in Dart
+        # package names, so pass an explicit valid name to match pubspec.
+        run: flutter create --platforms=android --org com.project90 --project-name project_90 .
 
       # flutter_local_notifications needs core-library desugaring; the Strava
       # launcher needs package-visibility <queries>. Patch the generated files.
