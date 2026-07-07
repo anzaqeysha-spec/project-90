@@ -1,0 +1,92 @@
+name: Build Android APK
+
+# Builds an installable (debug-signed) release APK entirely in the cloud.
+# Runs on every push, and can be started manually from the Actions tab.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.24.5
+
+      # The repo ships only lib/ + pubspec + assets. Generate the android/ project.
+      - name: Generate Android platform files
+        run: flutter create --platforms=android --org com.project90 .
+
+      # flutter_local_notifications needs core-library desugaring; the Strava
+      # launcher needs package-visibility <queries>. Patch the generated files.
+      - name: Enable desugaring & set minSdk
+        run: |
+          GRADLE=android/app/build.gradle
+          # Enable core library desugaring inside compileOptions
+          sed -i 's/compileOptions {/compileOptions {\n        coreLibraryDesugaringEnabled true/' "$GRADLE"
+          # Pin a minSdk that satisfies all plugins
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' "$GRADLE"
+          # Add the desugar dependency (a second dependencies block is valid Gradle)
+          printf '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n}\n' >> "$GRADLE"
+          echo "----- build.gradle after patch -----"
+          cat "$GRADLE"
+
+      - name: Add notification permissions & Strava queries to manifest
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          xml = p.read_text()
+          inject = '''
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+              <uses-permission android:name="android.permission.VIBRATE"/>
+              <queries>
+                  <package android:name="com.strava" />
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="strava" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="https" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.VIEW" />
+                      <data android:scheme="market" />
+                  </intent>
+              </queries>
+          '''
+          # Insert right after the opening <manifest ...> tag.
+          xml = re.sub(r'(<manifest[^>]*>)', r'\1' + inject, xml, count=1)
+          # Give the app a friendly launcher label.
+          xml = xml.replace('android:label="project_90"', 'android:label="Project 90"')
+          p.write_text(xml)
+          print(xml)
+          PY
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-90-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
