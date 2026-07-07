@@ -42,7 +42,7 @@ jobs:
           # Pin a minSdk that satisfies all plugins
           sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/' "$GRADLE"
           # Add the desugar dependency (a second dependencies block is valid Gradle)
-          printf '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"\n}\n' >> "$GRADLE"
+          printf '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n' >> "$GRADLE"
           echo "----- build.gradle after patch -----"
           cat "$GRADLE"
 
